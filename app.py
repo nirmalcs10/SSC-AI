@@ -18,6 +18,7 @@ from config import (
 )
 from angel_connector import AngelOneConnector
 from confluence_strategy import ConfluenceStrategy
+from indicator_engine import IndicatorEngine
 from chart_plotter import ChartPlotter
 from order_manager import OrderManager
 from token_manager import TokenManager
