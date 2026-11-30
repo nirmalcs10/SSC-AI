@@ -122,6 +122,13 @@ class ConfluenceStrategy:
             "1h": PatternEngine.analyze_timeframe_patterns(df=df_1h if df_1h is not None else df_15m, timeframe_label="1h", pdh_pdl=pdh_pdl)
         }
 
+        # Daily Candle Counts & Buyer/Seller Momentum for That Day (1m, 5m, 1h)
+        daily_candle_stats = {
+            "1m": IndicatorEngine.calculate_daily_candle_stats(df_1m),
+            "5m": IndicatorEngine.calculate_daily_candle_stats(df_5m),
+            "1h": IndicatorEngine.calculate_daily_candle_stats(df_1h if df_1h is not None else df_15m)
+        }
+
         # Multi-Timeframe Scoring System (-100 to +100) & Structured Rationale
         score = 0
         reasons = []
@@ -659,6 +666,7 @@ class ConfluenceStrategy:
             "primary_pattern": primary_pattern,
             "detected_patterns": active_patterns,
             "pattern_matrix": pattern_matrix,
+            "daily_candle_stats": daily_candle_stats,
             "df_1m": df_1m,
             "df_1h": df_1h,
             "detailed_rationale": detailed_rationale,

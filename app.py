@@ -327,16 +327,8 @@ if plan:
         """, unsafe_allow_html=True)
 
         # -------------------------------------------------------------
-        # 1-MINUTE, 5-MINUTE & 1-HOUR CHART PATTERNS (FULL-WIDTH LIST LAYOUT)
+        # 1-MINUTE, 5-MINUTE & 1-HOUR MULTI-TIMEFRAME DATA & THAT DAY'S CANDLE STATS
         # -------------------------------------------------------------
-        pattern_matrix = plan.get("pattern_matrix", {})
-        p_1m = pattern_matrix.get("1m", {})
-        p_5m = pattern_matrix.get("5m", {})
-        p_1h = pattern_matrix.get("1h", {})
-
-        st.markdown("<h4 style='color: #00E5FF; margin: 16px 0 6px 0; font-size: 16px;'>📐 Multi-Timeframe Chart Analysis (1m • 5m • 1h List View)</h4>", unsafe_allow_html=True)
-        st.caption("Synchronized multi-timeframe analysis: 1-Minute Scalp Execution ➔ 5-Minute Intraday Setup ➔ 1-Hour Macro Market Structure (Full-width list layout).")
-
         df_1m_chart = mtf_data.get("1m") if mtf_data else None
         if df_1m_chart is None and plan:
             df_1m_chart = plan.get("df_1m")
@@ -357,6 +349,85 @@ if plan:
                         df_1h_chart = IndicatorEngine.apply_all(df_1h_res)
             except Exception:
                 df_1h_chart = None
+
+        daily_candle_stats = plan.get("daily_candle_stats", {})
+        c_stats_1m = daily_candle_stats.get("1m") or IndicatorEngine.calculate_daily_candle_stats(df_1m_chart)
+        c_stats_5m = daily_candle_stats.get("5m") or IndicatorEngine.calculate_daily_candle_stats(df_5m_chart)
+        c_stats_1h = daily_candle_stats.get("1h") or IndicatorEngine.calculate_daily_candle_stats(df_1h_chart)
+
+        # -------------------------------------------------------------
+        # EXECUTIVE DAILY CANDLE MOMENTUM COUNT (1m • 5m • 1h THAT DAY)
+        # -------------------------------------------------------------
+        active_date_label = c_stats_5m.get("date", "Today's Session")
+        st.markdown(f"""
+        <div style="background-color: #0D1117; border: 1px solid #30363D; border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #21262D; padding-bottom: 6px; flex-wrap: wrap; gap: 6px;">
+                <span style="font-weight: bold; font-size: 14px; color: #00E5FF;">
+                    📊 That Day's Candle Momentum Count ({active_date_label})
+                </span>
+                <span style="font-size: 11px; color: #8B949E;">
+                    Exact Bullish (Green) vs. Bearish (Red) Candle Balance across 1m, 5m, and 1h
+                </span>
+            </div>
+        """, unsafe_allow_html=True)
+
+        col_c1, col_c2, col_c3 = st.columns(3)
+
+        def render_candle_metric_card(col, title, stats, icon):
+            tot = stats.get("total_candles", 0)
+            bull = stats.get("bullish_count", 0)
+            bull_pct = stats.get("bullish_pct", 0.0)
+            bear = stats.get("bearish_count", 0)
+            bear_pct = stats.get("bearish_pct", 0.0)
+            neut = stats.get("neutral_count", 0)
+            neut_pct = stats.get("neutral_pct", 0.0)
+            bias = stats.get("bias", "NEUTRAL")
+            dom = stats.get("dominance", "Balanced")
+
+            b_col = "#00E676" if bias == "BULLISH" else ("#FF1744" if bias == "BEARISH" else "#FFD600")
+            b_bg = "rgba(0, 230, 118, 0.12)" if bias == "BULLISH" else ("rgba(255, 23, 68, 0.12)" if bias == "BEARISH" else "rgba(255, 214, 0, 0.12)")
+
+            with col:
+                st.markdown(f"""
+                <div style="background: #161B22; border: 1px solid #30363D; border-radius: 6px; padding: 10px 12px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <span style="font-weight: bold; color: #ECEFF1; font-size: 13px;">{icon} {title}</span>
+                        <span style="font-size: 11px; color: #8B949E;">Total: <strong style="color: #FFFFFF;">{tot}</strong></span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px;">
+                        <span style="color: #00E676;">🟢 <strong>{bull}</strong> Bullish ({bull_pct}%)</span>
+                        <span style="color: #FF1744;">🔴 <strong>{bear}</strong> Bearish ({bear_pct}%)</span>
+                    </div>
+                    <div style="display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: #21262D; margin-bottom: 8px;">
+                        <div style="width: {bull_pct}%; background: #00E676;"></div>
+                        <div style="width: {neut_pct}%; background: #8B949E;"></div>
+                        <div style="width: {bear_pct}%; background: #FF1744;"></div>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px;">
+                        <span style="color: #8B949E;">⚪ Doji: <strong style="color: #D1D4DC;">{neut}</strong></span>
+                        <span style="background: {b_bg}; color: {b_col}; border: 1px solid {b_col}; padding: 1px 6px; border-radius: 4px; font-weight: bold;">
+                            {dom}
+                        </span>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+
+        render_candle_metric_card(col_c1, "1-Minute Candles", c_stats_1m, "⚡")
+        render_candle_metric_card(col_c2, "5-Minute Candles", c_stats_5m, "⏱️")
+        render_candle_metric_card(col_c3, "1-Hour Candles", c_stats_1h, "🕒")
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # -------------------------------------------------------------
+        # 1-MINUTE, 5-MINUTE & 1-HOUR CHART PATTERNS (FULL-WIDTH LIST LAYOUT)
+        # -------------------------------------------------------------
+        pattern_matrix = plan.get("pattern_matrix", {})
+        p_1m = pattern_matrix.get("1m", {})
+        p_5m = pattern_matrix.get("5m", {})
+        p_1h = pattern_matrix.get("1h", {})
+
+        st.markdown("<h4 style='color: #00E5FF; margin: 14px 0 6px 0; font-size: 15px;'>📐 Multi-Timeframe Chart Analysis (1m • 5m • 1h List View)</h4>", unsafe_allow_html=True)
+        st.caption("Synchronized multi-timeframe analysis: 1-Minute Scalp Execution ➔ 5-Minute Intraday Setup ➔ 1-Hour Macro Market Structure (Full-width list layout).")
 
         def render_pattern_box(p_data, tf_title, chart_df=None, tf_code="5m"):
             regime = p_data.get("regime", "SIDE WAVE")
@@ -466,6 +537,42 @@ if plan:
                 <div style="display: flex; gap: 10px; flex-wrap: wrap;">
                     <span><strong style="color: #8B949E;">OI SUPP:</strong> <span style="color: #00E676; font-weight: bold;">₹{put_supp:,.0f}</span></span>
                     <span><strong style="color: #8B949E;">OI RES:</strong> <span style="color: #FF1744; font-weight: bold;">₹{call_res:,.0f}</span></span>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+
+            # That Day's Candle Momentum Ribbon for this specific timeframe
+            tf_c_stats = IndicatorEngine.calculate_daily_candle_stats(chart_df)
+            tf_tot = tf_c_stats.get("total_candles", 0)
+            tf_bull = tf_c_stats.get("bullish_count", 0)
+            tf_bull_pct = tf_c_stats.get("bullish_pct", 0.0)
+            tf_bear = tf_c_stats.get("bearish_count", 0)
+            tf_bear_pct = tf_c_stats.get("bearish_pct", 0.0)
+            tf_neut = tf_c_stats.get("neutral_count", 0)
+            tf_bias = tf_c_stats.get("bias", "NEUTRAL")
+            tf_dom = tf_c_stats.get("dominance", "Balanced")
+            tf_b_col = "#00E676" if tf_bias == "BULLISH" else ("#FF1744" if tf_bias == "BEARISH" else "#FFD600")
+            tf_b_bg = "rgba(0, 230, 118, 0.12)" if tf_bias == "BULLISH" else ("rgba(255, 23, 68, 0.12)" if tf_bias == "BEARISH" else "rgba(255, 214, 0, 0.12)")
+
+            st.markdown(f"""
+            <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid #30363D; border-radius: 6px; padding: 7px 12px; margin-bottom: 8px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px;">
+                    <span style="color: #ECEFF1; font-weight: bold;">
+                        📅 That Day's {tf_code.upper()} Candles ({tf_tot} total):
+                        <span style="color: #00E676; margin-left: 8px;">🟢 <strong>{tf_bull}</strong> Bullish ({tf_bull_pct}%)</span>
+                        <span style="color: #8B949E; margin: 0 4px;">|</span>
+                        <span style="color: #FF1744;">🔴 <strong>{tf_bear}</strong> Bearish ({tf_bear_pct}%)</span>
+                        <span style="color: #8B949E; margin: 0 4px;">|</span>
+                        <span style="color: #8B949E;">⚪ <strong>{tf_neut}</strong> Doji</span>
+                    </span>
+                    <span style="background: {tf_b_bg}; color: {tf_b_col}; border: 1px solid {tf_b_col}; font-weight: bold; font-size: 11px; padding: 2px 8px; border-radius: 4px;">
+                        Net: {tf_dom}
+                    </span>
+                </div>
+                <div style="display: flex; height: 5px; border-radius: 3px; overflow: hidden; margin-top: 6px; background: #21262D;">
+                    <div style="width: {tf_bull_pct}%; background: #00E676;" title="Bullish Candles: {tf_bull} ({tf_bull_pct}%)"></div>
+                    <div style="width: {tf_c_stats.get('neutral_pct', 0.0)}%; background: #8B949E;" title="Doji: {tf_neut}"></div>
+                    <div style="width: {tf_bear_pct}%; background: #FF1744;" title="Bearish Candles: {tf_bear} ({tf_bear_pct}%)"></div>
                 </div>
             </div>
             """, unsafe_allow_html=True)

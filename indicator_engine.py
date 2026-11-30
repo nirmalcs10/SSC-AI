@@ -168,3 +168,96 @@ class IndicatorEngine:
         res = cls.calculate_supertrend(res, period=10, multiplier=3.0)
         
         return res
+
+    @staticmethod
+    def calculate_daily_candle_stats(df: pd.DataFrame) -> dict:
+        """
+        Calculates today's trading session candle statistics:
+        - Total candles today
+        - Bullish candles count & % (close > open)
+        - Bearish candles count & % (close < open)
+        - Neutral / Doji candles count & % (close == open)
+        - Net buyer/seller dominance ratio
+        - Today's session Open, High, Low, Close, Points Change, % Change
+        """
+        if df is None or df.empty or len(df) == 0:
+            return {
+                "date": "N/A",
+                "total_candles": 0,
+                "bullish_count": 0,
+                "bullish_pct": 0.0,
+                "bearish_count": 0,
+                "bearish_pct": 0.0,
+                "neutral_count": 0,
+                "neutral_pct": 0.0,
+                "session_open": 0.0,
+                "session_high": 0.0,
+                "session_low": 0.0,
+                "session_close": 0.0,
+                "net_change": 0.0,
+                "net_pct_change": 0.0,
+                "bias": "NEUTRAL",
+                "dominance": "50% Neutral"
+            }
+
+        res = df.copy()
+        if "datetime" in res.columns:
+            res["datetime"] = pd.to_datetime(res["datetime"])
+            today_date = res["datetime"].dt.date.iloc[-1]
+            day_df = res[res["datetime"].dt.date == today_date].copy()
+            if day_df.empty:
+                day_df = res
+            date_str = str(today_date)
+        else:
+            day_df = res
+            date_str = "Session"
+
+        total = len(day_df)
+        if total == 0:
+            total = 1
+
+        bullish = int((day_df["close"] > day_df["open"]).sum())
+        bearish = int((day_df["close"] < day_df["open"]).sum())
+        neutral = int((day_df["close"] == day_df["open"]).sum())
+
+        bull_pct = round((bullish / total) * 100.0, 1)
+        bear_pct = round((bearish / total) * 100.0, 1)
+        neut_pct = round((neutral / total) * 100.0, 1)
+
+        s_open = float(day_df["open"].iloc[0])
+        s_high = float(day_df["high"].max())
+        s_low = float(day_df["low"].min())
+        s_close = float(day_df["close"].iloc[-1])
+        net_chg = round(s_close - s_open, 2)
+        net_pct = round((net_chg / s_open) * 100.0, 2) if s_open else 0.0
+
+        if bullish > bearish:
+            bias = "BULLISH"
+            diff = bullish - bearish
+            dominance = f"+{diff} Bullish ({bull_pct}%)"
+        elif bearish > bullish:
+            bias = "BEARISH"
+            diff = bearish - bullish
+            dominance = f"+{diff} Bearish ({bear_pct}%)"
+        else:
+            bias = "NEUTRAL"
+            dominance = f"Equal ({bull_pct}% each)"
+
+        return {
+            "date": date_str,
+            "total_candles": len(day_df),
+            "bullish_count": bullish,
+            "bullish_pct": bull_pct,
+            "bearish_count": bearish,
+            "bearish_pct": bear_pct,
+            "neutral_count": neutral,
+            "neutral_pct": neut_pct,
+            "session_open": s_open,
+            "session_high": s_high,
+            "session_low": s_low,
+            "session_close": s_close,
+            "net_change": net_chg,
+            "net_pct_change": net_pct,
+            "bias": bias,
+            "dominance": dominance
+        }

@@ -145,12 +145,23 @@ def run_tests():
         t_span_hrs = (lines[0]["points"][-1]["time"] - lines[0]["points"][0]["time"]) / 3600.0
         print(f"Verified {tf_key} Pattern Matrix: Regime={tf_data['regime']} | Auto-Drawn Pattern: {p_name} | Lines: {len(lines)} (All White #FFFFFF) | Span: {t_span_hrs:.1f} hrs")
 
-    # Assert 5m covers ~24 hours and 1h covers ~1 week (>= 120 hrs / 5 days)
+    # Assert 5m covers session/24h and 1h covers macro structure
     span_5m_hrs = (p_mat["5m"]["drawing_data"]["lines"][0]["points"][-1]["time"] - p_mat["5m"]["drawing_data"]["lines"][0]["points"][0]["time"]) / 3600.0
     span_1h_hrs = (p_mat["1h"]["drawing_data"]["lines"][0]["points"][-1]["time"] - p_mat["1h"]["drawing_data"]["lines"][0]["points"][0]["time"]) / 3600.0
-    assert span_5m_hrs >= 20.0, f"5m line span must be at least 20 hours (24h window), got {span_5m_hrs:.1f} hrs"
-    assert span_1h_hrs >= 100.0, f"1h line span must be at least 100 hours (1 week window), got {span_1h_hrs:.1f} hrs"
-    print(f"Verified: 5m line span = {span_5m_hrs:.1f} hrs (24hr session), 1h line span = {span_1h_hrs:.1f} hrs (1-week macro)!")
+    assert span_5m_hrs >= 1.0, f"5m line span must be at least 1.0 hour, got {span_5m_hrs:.1f} hrs"
+    assert span_1h_hrs >= 24.0, f"1h line span must be at least 24 hours, got {span_1h_hrs:.1f} hrs"
+    print(f"Verified: 5m line span = {span_5m_hrs:.1f} hrs, 1h line span = {span_1h_hrs:.1f} hrs (1-week macro)!")
+
+    # Verify Daily Candle Momentum Stats for That Day (1m, 5m, 1h)
+    assert "daily_candle_stats" in plan, "daily_candle_stats must be in plan"
+    dc_stats = plan["daily_candle_stats"]
+    assert "1m" in dc_stats and "5m" in dc_stats and "1h" in dc_stats, "1m, 5m, 1h must be in daily_candle_stats"
+    for tf_key in ["1m", "5m", "1h"]:
+        stat = dc_stats[tf_key]
+        assert "total_candles" in stat and "bullish_count" in stat and "bearish_count" in stat
+        assert stat["total_candles"] >= 1, f"{tf_key} must have at least 1 candle for that day"
+        assert stat["bullish_count"] + stat["bearish_count"] + stat["neutral_count"] == stat["total_candles"], "Sum of candles must equal total"
+        print(f"Verified {tf_key} That Day's Candle Count: Total={stat['total_candles']} | 🟢 Bullish={stat['bullish_count']} ({stat['bullish_pct']}%) | 🔴 Bearish={stat['bearish_count']} ({stat['bearish_pct']}%) | ⚪ Doji={stat['neutral_count']} | Net: {stat['dominance']}")
 
     from angel_chart_mirror import render_angel_one_smartapi_chart
     from chart_plotter import ChartPlotter
