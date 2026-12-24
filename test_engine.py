@@ -345,6 +345,68 @@ def run_tests():
     assert "TRIPLE CONFLUENT BULLISH" in pred_3tier["macro_alignment"]
     print(f"Verified PatternDetector 1m+5m+1h Prediction: {pred_3tier['macro_alignment']} -> Action: {pred_3tier['recommended_action']}")
 
+    print("\n=== Step 4e: Testing Fake Volume & Bull/Bear Trap Detection ===")
+    assert "trap_analysis" in plan, "ConfluenceStrategy plan must include trap_analysis"
+    assert "by_timeframe" in plan["trap_analysis"]
+
+    # 1. Low-Volume Fake Bullish Breakout
+    df_low_vol = pd.DataFrame({
+        "datetime": pd.date_range("2026-12-24 09:15", periods=25, freq="5min"),
+        "open": [25000.0] * 24 + [25010.0],
+        "high": [25020.0] * 24 + [25045.0],
+        "low": [24990.0] * 24 + [25005.0],
+        "close": [25005.0] * 24 + [25040.0],
+        "volume": [10000.0] * 24 + [4000.0],
+    })
+    df_low_vol["volume_ma20"] = IndicatorEngine.calculate_volume_ma(df_low_vol, 20)
+    res_low_vol = IndicatorEngine.detect_fake_volume_and_traps(df_low_vol, timeframe="5m")
+    assert res_low_vol["has_trap"] is True and res_low_vol["avoid_buy"] is True
+    assert any(a["type"] == "FAKE_BREAKOUT_LOW_VOL" for a in res_low_vol["alerts"])
+    print(f"Verified Fake Bullish Breakout (Low Volume): {res_low_vol['alerts'][0]['title']}")
+
+    # 2. High-Volume Churn / Institutional Absorption
+    df_churn = pd.DataFrame({
+        "datetime": pd.date_range("2026-12-24 09:15", periods=25, freq="5min"),
+        "open": [25000.0] * 25,
+        "high": [25020.0] * 24 + [25060.0],
+        "low": [24990.0] * 24 + [24995.0],
+        "close": [25005.0] * 24 + [25008.0],
+        "volume": [10000.0] * 24 + [25000.0],
+    })
+    df_churn["volume_ma20"] = IndicatorEngine.calculate_volume_ma(df_churn, 20)
+    res_churn = IndicatorEngine.detect_fake_volume_and_traps(df_churn, timeframe="5m")
+    assert res_churn["has_trap"] is True and res_churn["avoid_buy"] is True
+    assert any(a["type"] == "FAKE_VOLUME_CHURN" for a in res_churn["alerts"])
+    print(f"Verified High-Volume Churn / Absorption: {res_churn['alerts'][0]['title']}")
+
+    # 3. Multi-Candle Bull Trap (Breakout close followed by reversal close back below)
+    df_bull_trap = pd.DataFrame({
+        "datetime": pd.date_range("2026-12-24 09:15", periods=20, freq="5min"),
+        "open": [25000.0] * 18 + [25010.0, 25035.0],
+        "high": [25020.0] * 18 + [25040.0, 25042.0],
+        "low": [24990.0] * 18 + [25005.0, 24995.0],
+        "close": [25010.0] * 18 + [25035.0, 25002.0],
+        "volume": [10000.0] * 20,
+    })
+    res_bt = PatternEngine.detect_bull_bear_trap(df_bull_trap)
+    assert res_bt is not None and res_bt["trap_type"] == "BULL_TRAP" and res_bt["direction"] == "SELL"
+    assert res_bt["drawing_data"]["lines"][0]["color"] == "#FFFFFF"
+    print(f"Verified PatternEngine Bull Trap: {res_bt['pattern_name']} -> Lines White #FFFFFF")
+
+    # 4. Multi-Candle Bear Trap (Breakdown close followed by reclaim close back above)
+    df_bear_trap = pd.DataFrame({
+        "datetime": pd.date_range("2026-12-24 09:15", periods=20, freq="5min"),
+        "open": [25000.0] * 18 + [24990.0, 24965.0],
+        "high": [25020.0] * 18 + [24995.0, 25010.0],
+        "low": [24980.0] * 18 + [24960.0, 24958.0],
+        "close": [25000.0] * 18 + [24965.0, 24998.0],
+        "volume": [10000.0] * 20,
+    })
+    res_beart = PatternEngine.detect_bull_bear_trap(df_bear_trap)
+    assert res_beart is not None and res_beart["trap_type"] == "BEAR_TRAP" and res_beart["direction"] == "BUY"
+    assert res_beart["drawing_data"]["lines"][0]["color"] == "#FFFFFF"
+    print(f"Verified PatternEngine Bear Trap: {res_beart['pattern_name']} -> Lines White #FFFFFF")
+
     print("\n=== Step 5: Testing Institutional Risk Management Guard (Pillar 4) ===")
     test_wallet_file = Path(__file__).resolve().parent / "data" / "test_risk_wallet_final.json"
     test_trades_file = Path(__file__).resolve().parent / "data" / "test_risk_trades_final.json"

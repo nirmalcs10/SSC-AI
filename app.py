@@ -304,6 +304,49 @@ if plan:
         </div>
         """, unsafe_allow_html=True)
 
+    # Trap & Fake Volume Radar Banner
+    trap_info = plan.get("trap_analysis", {})
+    trap_alerts = trap_info.get("alerts", [])
+    is_synth_vol = trap_info.get("is_synthetic_vol", False)
+    vol_ratio_5m = trap_info.get("vol_ratio_5m", 1.0)
+    synth_badge = (
+        '<span style="background: rgba(255, 214, 0, 0.15); color: #FFD600; font-size: 10px; font-weight: bold; padding: 2px 7px; border-radius: 4px; margin-left: 8px;">SYNTHETIC SPOT VOL</span>'
+        if is_synth_vol else
+        f'<span style="background: rgba(0, 229, 255, 0.12); color: #00E5FF; font-size: 10px; font-weight: bold; padding: 2px 7px; border-radius: 4px; margin-left: 8px;">5m VOL: {vol_ratio_5m:.2f}x MA20</span>'
+    )
+
+    if trap_alerts:
+        alert_items_html = ""
+        for al in trap_alerts[:4]:
+            sev_col = "#FF1744" if al.get("severity") == "HIGH" else "#FF9100"
+            avoid_dir = al.get("avoid_direction", "BOTH")
+            avoid_txt = "AVOID CE" if avoid_dir == "BUY" else ("AVOID PE" if avoid_dir == "SELL" else "AVOID CE & PE")
+            alert_items_html += (
+                f'<div style="background: rgba(0,0,0,0.32); border-left: 3px solid {sev_col}; padding: 6px 10px; border-radius: 5px; margin-top: 6px;">'
+                f'<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">'
+                f'<span style="color: {sev_col}; font-weight: bold; font-size: 12px;">⚠️ [{al.get("timeframe", "5m")}] {al.get("title", "Trap Detected")}</span>'
+                f'<span style="background: rgba(255, 23, 68, 0.18); color: #FF5252; font-size: 10px; font-weight: bold; padding: 2px 7px; border-radius: 4px;">{avoid_txt} • Level ₹{al.get("trap_level", 0):,.1f}</span>'
+                f'</div>'
+                f'<div style="color: #C9D1D9; font-size: 11px; margin-top: 2px;">{al.get("detail", "")}</div>'
+                f'</div>'
+            )
+        st.markdown(f"""
+        <div style="background: rgba(255, 23, 68, 0.08); border: 1px solid #FF1744; border-left: 5px solid #FF1744; border-radius: 8px; padding: 10px 16px; margin: 6px 0 12px 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+                <span style="color: #FF5252; font-weight: bold; font-size: 14px;">🚨 Trap & Fake Volume Radar: {len(trap_alerts)} Active Warning(s)</span>
+                {synth_badge}
+            </div>
+            {alert_items_html}
+        </div>
+        """, unsafe_allow_html=True)
+    else:
+        st.markdown(f"""
+        <div style="background: rgba(0, 230, 118, 0.06); border: 1px solid #238636; border-left: 5px solid #00E676; border-radius: 8px; padding: 7px 14px; margin: 6px 0 12px 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+            <span style="color: #00E676; font-weight: bold; font-size: 12px;">✅ Volume & Structure Clean — No Active Bull/Bear Trap or Fake Volume Detected</span>
+            {synth_badge}
+        </div>
+        """, unsafe_allow_html=True)
+
     # Dedicated AI Decision Breakdown & Chart Rationale Explainer
     if st.session_state.get("show_why_signal", False):
         dec_summary = plan.get("decision_summary", "")

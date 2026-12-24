@@ -150,8 +150,10 @@ class IndicatorEngine:
         res = df.copy()
 
         # If volume is zero across the dataset (common for index tickers), synthesize volume from price volatility
-        if "volume" not in res.columns or res["volume"].sum() == 0:
+        is_synth = ("volume" not in res.columns or res["volume"].sum() == 0)
+        if is_synth:
             res["volume"] = ((res["high"] - res["low"]).abs() + (res["close"] * 0.0005)) * 1000.0
+        res["is_synthetic_vol"] = is_synth
 
         res["ema_9"] = cls.calculate_ema(res, 9)
         res["ema_21"] = cls.calculate_ema(res, 21)
@@ -260,4 +262,161 @@ class IndicatorEngine:
             "net_pct_change": net_pct,
             "bias": bias,
             "dominance": dominance
+        }
+
+    @staticmethod
+    def detect_fake_volume_and_traps(
+        df: pd.DataFrame,
+        pdh_pdl: dict = None,
+        order_flow_ratio: float = 50.0,
+        timeframe: str = "5m"
+    ) -> dict:
+        """
+        Detects Fake Volume anomalies and Price/Volume Traps on recent candles:
+        1. Low-Volume Fake Breakout (break above swing high/PDH or below swing low/PDL on < 0.80x Vol MA20)
+        2. High-Volume Churn / Absorption (>= 1.80x Vol MA20 with compressed body <= 30% of candle range)
+        3. Order-Flow vs. Candle Divergence (strong candle vs opposite live depth dominance)
+        4. Synthetic Volume Notice (when raw spot index feed has 0 volume)
+        """
+        empty_res = {
+            "timeframe": timeframe,
+            "has_trap": False,
+            "avoid_buy": False,
+            "avoid_sell": False,
+            "is_synthetic_vol": False,
+            "vol_ratio": 1.0,
+            "alerts": []
+        }
+        if df is None or df.empty or len(df) < 10:
+            return empty_res
+
+        alerts = []
+        avoid_buy = False
+        avoid_sell = False
+
+        is_synth = bool(df["is_synthetic_vol"].iloc[-1]) if "is_synthetic_vol" in df.columns else False
+        curr = df.iloc[-1]
+        c_open = float(curr["open"])
+        c_high = float(curr["high"])
+        c_low = float(curr["low"])
+        c_close = float(curr["close"])
+        c_vol = float(curr.get("volume", 0.0))
+        c_vol_ma = float(curr.get("volume_ma20", c_vol)) if "volume_ma20" in df.columns else float(df["volume"].tail(20).mean())
+        vol_ratio = round(c_vol / c_vol_ma, 2) if c_vol_ma > 0 else 1.0
+
+        # Reference swing levels from prior 20 bars (excluding last 2 bars to detect fresh breakouts)
+        lookback = df.iloc[-22:-2] if len(df) >= 22 else df.iloc[:-2]
+        swing_high = float(lookback["high"].max()) if not lookback.empty else c_high
+        swing_low = float(lookback["low"].min()) if not lookback.empty else c_low
+
+        pdh = float(pdh_pdl.get("pdh", 0.0)) if pdh_pdl else 0.0
+        pdl = float(pdh_pdl.get("pdl", 0.0)) if pdh_pdl else 0.0
+        res_level = pdh if (pdh > 0 and abs(c_close - pdh) < abs(c_close - swing_high)) else swing_high
+        sup_level = pdl if (pdl > 0 and abs(c_close - pdl) < abs(c_close - swing_low)) else swing_low
+
+        # 1. Low-Volume Fake Breakout (check last 2 candles)
+        for idx in [-1, -2]:
+            row = df.iloc[idx]
+            r_o = float(row["open"])
+            r_h = float(row["high"])
+            r_l = float(row["low"])
+            r_c = float(row["close"])
+            r_v = float(row.get("volume", 0.0))
+            r_vma = float(row.get("volume_ma20", c_vol_ma)) if "volume_ma20" in df.columns else c_vol_ma
+            r_ratio = round(r_v / r_vma, 2) if r_vma > 0 else 1.0
+
+            if r_vma > 0 and r_ratio < 0.80:
+                if r_c > res_level and r_c > r_o:
+                    avoid_buy = True
+                    alerts.append({
+                        "type": "FAKE_BREAKOUT_LOW_VOL",
+                        "severity": "HIGH",
+                        "timeframe": timeframe,
+                        "title": f"Fake Bullish Breakout (Low Volume {r_ratio:.2f}x)",
+                        "detail": f"Price broke above ₹{res_level:,.1f} on weak volume ({r_ratio:.2f}x of 20-MA). High risk of Bull Trap reversal.",
+                        "trap_level": round(res_level, 2),
+                        "vol_ratio": r_ratio,
+                        "avoid_direction": "BUY"
+                    })
+                    break
+                elif r_c < sup_level and r_c < r_o:
+                    avoid_sell = True
+                    alerts.append({
+                        "type": "FAKE_BREAKOUT_LOW_VOL",
+                        "severity": "HIGH",
+                        "timeframe": timeframe,
+                        "title": f"Fake Bearish Breakdown (Low Volume {r_ratio:.2f}x)",
+                        "detail": f"Price broke below ₹{sup_level:,.1f} on weak volume ({r_ratio:.2f}x of 20-MA). High risk of Bear Trap bounce.",
+                        "trap_level": round(sup_level, 2),
+                        "vol_ratio": r_ratio,
+                        "avoid_direction": "SELL"
+                    })
+                    break
+
+        # 2. High-Volume Churn / Institutional Absorption (Fake Volume Spike without price progress)
+        c_range = c_high - c_low
+        c_body = abs(c_close - c_open)
+        if c_range > 0 and c_vol_ma > 0 and vol_ratio >= 1.80 and (c_body / c_range) <= 0.30:
+            upper_wick = c_high - max(c_open, c_close)
+            lower_wick = min(c_open, c_close) - c_low
+            if upper_wick > lower_wick * 1.3:
+                avoid_buy = True
+                avoid_dir = "BUY"
+                trap_hint = "Heavy upper-wick selling absorption — avoid Call (CE) chasing."
+            elif lower_wick > upper_wick * 1.3:
+                avoid_sell = True
+                avoid_dir = "SELL"
+                trap_hint = "Heavy lower-wick buying absorption — avoid Put (PE) chasing."
+            else:
+                avoid_buy = True
+                avoid_sell = True
+                avoid_dir = "BOTH"
+                trap_hint = "Two-sided institutional churning without directional commitment."
+
+            alerts.append({
+                "type": "FAKE_VOLUME_CHURN",
+                "severity": "MEDIUM",
+                "timeframe": timeframe,
+                "title": f"Volume Churn / Absorption ({vol_ratio:.2f}x Vol, Small Body)",
+                "detail": f"Volume spiked {vol_ratio:.2f}x above 20-MA, but body is only {(c_body / c_range) * 100:.0f}% of candle range. {trap_hint}",
+                "trap_level": round(c_close, 2),
+                "vol_ratio": vol_ratio,
+                "avoid_direction": avoid_dir
+            })
+
+        # 3. Order-Flow vs. Candle Divergence (Spoofing / Hidden Absorption)
+        if vol_ratio >= 1.20:
+            if c_close > c_open and order_flow_ratio <= 40.0:
+                avoid_buy = True
+                alerts.append({
+                    "type": "ORDER_FLOW_TRAP",
+                    "severity": "MEDIUM",
+                    "timeframe": timeframe,
+                    "title": f"Order-Flow Divergence Trap (Green Candle vs {100 - order_flow_ratio:.0f}% Asks)",
+                    "detail": f"Price closed green on {vol_ratio:.2f}x volume, but live order book shows {100 - order_flow_ratio:.1f}% seller dominance.",
+                    "trap_level": round(c_close, 2),
+                    "vol_ratio": vol_ratio,
+                    "avoid_direction": "BUY"
+                })
+            elif c_close < c_open and order_flow_ratio >= 60.0:
+                avoid_sell = True
+                alerts.append({
+                    "type": "ORDER_FLOW_TRAP",
+                    "severity": "MEDIUM",
+                    "timeframe": timeframe,
+                    "title": f"Order-Flow Divergence Trap (Red Candle vs {order_flow_ratio:.0f}% Bids)",
+                    "detail": f"Price closed red on {vol_ratio:.2f}x volume, but live order book shows {order_flow_ratio:.1f}% buyer dominance.",
+                    "trap_level": round(c_close, 2),
+                    "vol_ratio": vol_ratio,
+                    "avoid_direction": "SELL"
+                })
+
+        return {
+            "timeframe": timeframe,
+            "has_trap": len(alerts) > 0,
+            "avoid_buy": avoid_buy,
+            "avoid_sell": avoid_sell,
+            "is_synthetic_vol": is_synth,
+            "vol_ratio": vol_ratio,
+            "alerts": alerts
         }

@@ -157,6 +157,131 @@ class PatternDetector:
         return None
 
     @staticmethod
+    def detect_bull_bear_trap(df: pd.DataFrame, pdh_pdl: Optional[Dict[str, float]] = None) -> Optional[Dict[str, Any]]:
+        """
+        Detects Multi-Candle Bull Trap & Bear Trap:
+        - Bull Trap: Candle t-1 or t-2 closes above key resistance/swing high/PDH,
+          then current candle t closes back below that level with bearish body (close < open).
+        - Bear Trap: Candle t-1 or t-2 closes below key support/swing low/PDL,
+          then current candle t reclaims and closes back above that level with bullish body (close > open).
+        """
+        if df is None or len(df) < 12:
+            return None
+
+        curr = df.iloc[-1]
+        c_open = float(curr["open"])
+        c_high = float(curr["high"])
+        c_low = float(curr["low"])
+        c_close = float(curr["close"])
+
+        lookback = df.iloc[-20:-3] if len(df) >= 20 else df.iloc[:-3]
+        if lookback.empty:
+            return None
+
+        swing_high = float(lookback["high"].max())
+        swing_low = float(lookback["low"].min())
+        pdh = float(pdh_pdl.get("pdh", 0.0)) if pdh_pdl else 0.0
+        pdl = float(pdh_pdl.get("pdl", 0.0)) if pdh_pdl else 0.0
+
+        ref_high = pdh if (pdh > 0 and abs(c_close - pdh) < abs(c_close - swing_high)) else swing_high
+        ref_low = pdl if (pdl > 0 and abs(c_close - pdl) < abs(c_close - swing_low)) else swing_low
+
+        prev_1 = df.iloc[-2]
+        prev_2 = df.iloc[-3]
+        t_curr = PatternEngine._get_candle_time(df, -1)
+        t_start = PatternEngine._get_candle_time(df, -15 if len(df) >= 15 else 0)
+
+        # Bull Trap: prior candle closed above ref_high, current candle closes back below ref_high
+        broke_above = (float(prev_1["close"]) > ref_high) or (float(prev_2["close"]) > ref_high)
+        if broke_above and c_close < ref_high and c_close < c_open:
+            return {
+                "pattern_name": "Bull Trap (Failed Breakout)",
+                "trap_type": "BULL_TRAP",
+                "tier": "TIER_1_OPTIMAL",
+                "direction": "SELL",
+                "recommended_option": "PE (Put Option)",
+                "invalidation_level": round(max(c_high, float(prev_1["high"])), 2),
+                "trigger_price": round(c_close, 2),
+                "trap_level": round(ref_high, 2),
+                "confidence": 91,
+                "description": (
+                    f"Bull Trap above ₹{ref_high:,.1f}: breakout failed and closed back below resistance "
+                    f"at ₹{c_close:,.1f}. Trapped CE buyers — avoid Calls, bearish PE reversal active."
+                ),
+                "drawing_data": {
+                    "pattern_name": "Bull Trap (Failed Breakout)",
+                    "lines": [
+                        {
+                            "title": "Bull Trap Level",
+                            "color": "#FFFFFF",
+                            "lineWidth": 2,
+                            "lineStyle": 1,
+                            "points": [
+                                {"time": t_start, "value": round(ref_high, 2)},
+                                {"time": t_curr, "value": round(ref_high, 2)}
+                            ]
+                        }
+                    ],
+                    "price_lines": [],
+                    "markers": [
+                        {
+                            "time": t_curr,
+                            "position": "aboveBar",
+                            "color": "#FF1744",
+                            "shape": "arrowDown",
+                            "text": f"BULL TRAP @ ₹{ref_high:,.1f}"
+                        }
+                    ]
+                }
+            }
+
+        # Bear Trap: prior candle closed below ref_low, current candle reclaims above ref_low
+        broke_below = (float(prev_1["close"]) < ref_low) or (float(prev_2["close"]) < ref_low)
+        if broke_below and c_close > ref_low and c_close > c_open:
+            return {
+                "pattern_name": "Bear Trap (Failed Breakdown)",
+                "trap_type": "BEAR_TRAP",
+                "tier": "TIER_1_OPTIMAL",
+                "direction": "BUY",
+                "recommended_option": "CE (Call Option)",
+                "invalidation_level": round(min(c_low, float(prev_1["low"])), 2),
+                "trigger_price": round(c_close, 2),
+                "trap_level": round(ref_low, 2),
+                "confidence": 91,
+                "description": (
+                    f"Bear Trap below ₹{ref_low:,.1f}: breakdown failed and reclaimed support "
+                    f"at ₹{c_close:,.1f}. Trapped PE buyers — avoid Puts, bullish CE reversal active."
+                ),
+                "drawing_data": {
+                    "pattern_name": "Bear Trap (Failed Breakdown)",
+                    "lines": [
+                        {
+                            "title": "Bear Trap Level",
+                            "color": "#FFFFFF",
+                            "lineWidth": 2,
+                            "lineStyle": 1,
+                            "points": [
+                                {"time": t_start, "value": round(ref_low, 2)},
+                                {"time": t_curr, "value": round(ref_low, 2)}
+                            ]
+                        }
+                    ],
+                    "price_lines": [],
+                    "markers": [
+                        {
+                            "time": t_curr,
+                            "position": "belowBar",
+                            "color": "#00E676",
+                            "shape": "arrowUp",
+                            "text": f"BEAR TRAP @ ₹{ref_low:,.1f}"
+                        }
+                    ]
+                }
+            }
+
+        return None
+
+    @staticmethod
     def detect_flag_pattern(df: pd.DataFrame) -> Optional[Dict[str, Any]]:
         """
         Detects Bull Flag / Bear Flag Breakouts:
@@ -1274,6 +1399,10 @@ class PatternDetector:
         sweep = cls.detect_liquidity_sweep(ref_df, pdh_pdl)
         if sweep:
             detected.append(sweep)
+
+        trap_pat = cls.detect_bull_bear_trap(ref_df, pdh_pdl)
+        if trap_pat:
+            detected.append(trap_pat)
 
         flag = cls.detect_flag_pattern(df_5m)
         if flag:

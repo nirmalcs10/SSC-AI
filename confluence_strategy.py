@@ -503,6 +503,81 @@ class ConfluenceStrategy:
                 })
 
         # -------------------------------------------------------------
+        # Fake Volume & Bull/Bear Trap Guard (1m, 5m, 15m)
+        # -------------------------------------------------------------
+        trap_1m = IndicatorEngine.detect_fake_volume_and_traps(df_1m, pdh_pdl=pdh_pdl, order_flow_ratio=of_ratio, timeframe="1m")
+        trap_5m = IndicatorEngine.detect_fake_volume_and_traps(df_5m, pdh_pdl=pdh_pdl, order_flow_ratio=of_ratio, timeframe="5m")
+        trap_15m = IndicatorEngine.detect_fake_volume_and_traps(df_15m, pdh_pdl=pdh_pdl, order_flow_ratio=of_ratio, timeframe="15m")
+
+        trap_alerts = []
+        for t_res in (trap_5m, trap_15m, trap_1m):
+            trap_alerts.extend(t_res.get("alerts", []))
+
+        # Include multi-candle Bull Trap / Bear Trap from PatternEngine
+        pattern_avoid_buy = False
+        pattern_avoid_sell = False
+        for pat in active_patterns:
+            t_type = pat.get("trap_type")
+            if t_type == "BULL_TRAP":
+                pattern_avoid_buy = True
+                trap_alerts.append({
+                    "type": "BULL_TRAP",
+                    "severity": "HIGH",
+                    "timeframe": "3m/5m",
+                    "title": pat["pattern_name"],
+                    "detail": pat["description"],
+                    "trap_level": pat.get("trap_level", current_price),
+                    "vol_ratio": trap_5m.get("vol_ratio", 1.0),
+                    "avoid_direction": "BUY"
+                })
+            elif t_type == "BEAR_TRAP":
+                pattern_avoid_sell = True
+                trap_alerts.append({
+                    "type": "BEAR_TRAP",
+                    "severity": "HIGH",
+                    "timeframe": "3m/5m",
+                    "title": pat["pattern_name"],
+                    "detail": pat["description"],
+                    "trap_level": pat.get("trap_level", current_price),
+                    "vol_ratio": trap_5m.get("vol_ratio", 1.0),
+                    "avoid_direction": "SELL"
+                })
+
+        guard_avoid_buy = trap_5m["avoid_buy"] or trap_15m["avoid_buy"] or pattern_avoid_buy
+        guard_avoid_sell = trap_5m["avoid_sell"] or trap_15m["avoid_sell"] or pattern_avoid_sell
+
+        if guard_avoid_buy:
+            score = max(-100, score - 20)
+            detailed_rationale["execution"].append({
+                "factor": "Trap & Fake Volume Guard (CE Protection)",
+                "status": "BEARISH",
+                "detail": "Bull Trap or Fake Volume detected on 5m/15m — Call (CE) entries blocked to protect capital.",
+                "points": -20
+            })
+        if guard_avoid_sell:
+            score = min(100, score + 20)
+            detailed_rationale["execution"].append({
+                "factor": "Trap & Fake Volume Guard (PE Protection)",
+                "status": "BULLISH",
+                "detail": "Bear Trap or Fake Volume detected on 5m/15m — Put (PE) entries blocked to protect capital.",
+                "points": 20
+            })
+
+        trap_analysis = {
+            "has_trap": len(trap_alerts) > 0,
+            "avoid_buy": guard_avoid_buy,
+            "avoid_sell": guard_avoid_sell,
+            "is_synthetic_vol": trap_5m.get("is_synthetic_vol", False) or trap_1m.get("is_synthetic_vol", False),
+            "vol_ratio_5m": trap_5m.get("vol_ratio", 1.0),
+            "alerts": trap_alerts,
+            "by_timeframe": {
+                "1m": trap_1m,
+                "5m": trap_5m,
+                "15m": trap_15m
+            }
+        }
+
+        # -------------------------------------------------------------
         # Pillar 2: Strict Multi-Indicator Confluence Validation
         # "Don't enter based on one indicator alone."
         # Bullish setup requires ALL 4:
@@ -515,14 +590,16 @@ class ConfluenceStrategy:
             m5_vwap_bullish and
             (m15_ema_bullish or m5_ema_bullish) and
             (m15_rsi_bullish or m5_rsi_bullish) and
-            (m3_candle_bullish or of_ratio >= 60.0)
+            (m3_candle_bullish or of_ratio >= 60.0) and
+            not guard_avoid_buy
         )
 
         bearish_setup_confirmed = (
             m5_vwap_bearish and
             (m15_ema_bearish or m5_ema_bearish) and
             (m15_rsi_bearish or m5_rsi_bearish) and
-            (m3_candle_bearish or of_ratio <= 40.0)
+            (m3_candle_bearish or of_ratio <= 40.0) and
+            not guard_avoid_sell
         )
 
         # Determine Signal Classification & Natural Language Explanation (Option Buying Only: Buy CE / Buy PE)
@@ -667,6 +744,7 @@ class ConfluenceStrategy:
             "detected_patterns": active_patterns,
             "pattern_matrix": pattern_matrix,
             "daily_candle_stats": daily_candle_stats,
+            "trap_analysis": trap_analysis,
             "df_1m": df_1m,
             "df_1h": df_1h,
             "detailed_rationale": detailed_rationale,
