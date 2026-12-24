@@ -88,6 +88,7 @@ class ConfluenceStrategy:
         cpr_data = LevelDetector.calculate_cpr_and_pivots(df_15m if df_15m is not None else df_5m)
         pdh_pdl = LevelDetector.get_pdh_pdl_open(df_15m if df_15m is not None else df_5m)
         sr_zones = LevelDetector.detect_support_resistance_zones(df_15m if df_15m is not None else df_5m)
+        sr_5m = LevelDetector.detect_support_resistance_zones(df_5m, window=5, tolerance_pct=0.25) if df_5m is not None else {"supports": [], "resistances": []}
         fvgs = LevelDetector.detect_fair_value_gaps(df_5m if df_5m is not None else df_15m)
         obs = LevelDetector.detect_order_blocks(df_5m if df_5m is not None else df_15m)
 
@@ -110,6 +111,13 @@ class ConfluenceStrategy:
                         mtf_data["1h"] = df_1h
             except Exception as e:
                 df_1h = None
+
+        sr_1h = LevelDetector.detect_support_resistance_zones(
+            df_1h if df_1h is not None else df_15m,
+            window=2,
+            tolerance_pct=0.35
+        )
+        sr_by_timeframe = {"5m": sr_5m, "1h": sr_1h}
 
         # Detect High-Probability Option Trading Patterns (Tier 1 & Tier 2)
         active_patterns = PatternEngine.detect_all(df_5m=df_5m, df_3m=df_3m, pdh_pdl=pdh_pdl)
@@ -734,6 +742,7 @@ class ConfluenceStrategy:
             "cpr": cpr_data,
             "pdh_pdl": pdh_pdl,
             "sr_zones": sr_zones,
+            "sr_by_timeframe": sr_by_timeframe,
             "option_chain": option_chain,
             "put_support_strike": float(option_chain.get("put_support_strike", 0.0)) if option_chain else 0.0,
             "call_resistance_strike": float(option_chain.get("call_resistance_strike", 0.0)) if option_chain else 0.0,

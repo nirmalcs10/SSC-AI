@@ -110,10 +110,17 @@ class LevelDetector:
         Detects fractal peaks & valleys and clusters them into high-probability
         Support and Resistance price bands.
         """
-        if df.empty or len(df) < window * 2 + 1:
+        if df is None or df.empty:
             return {"supports": [], "resistances": []}
-            
+
         current_price = float(df["close"].iloc[-1])
+        if len(df) < window * 2 + 1:
+            # Fallback to session swing highs/lows when bars are limited (e.g., 1h early session)
+            max_h = round(float(df["high"].max()), 2)
+            min_l = round(float(df["low"].min()), 2)
+            resistances = [{"level": max_h, "min_price": max_h, "max_price": max_h, "touches": 1, "type": "RESISTANCE"}] if max_h > current_price else []
+            supports = [{"level": min_l, "min_price": min_l, "max_price": min_l, "touches": 1, "type": "SUPPORT"}] if min_l < current_price else []
+            return {"resistances": resistances, "supports": supports}
         highs = df["high"].values
         lows = df["low"].values
         
@@ -178,9 +185,22 @@ class LevelDetector:
                 results.sort(key=lambda x: x["level"], reverse=True)
             return results[:4]  # Return top 4 most immediate levels
             
+        res_list = cluster_levels(peak_levels, is_resistance=True)
+        sup_list = cluster_levels(valley_levels, is_resistance=False)
+
+        # Fallback if no fractal resistance/support exists above/below current price
+        if not res_list:
+            max_h = round(float(df["high"].max()), 2)
+            if max_h > current_price:
+                res_list = [{"level": max_h, "min_price": max_h, "max_price": max_h, "touches": 1, "type": "RESISTANCE"}]
+        if not sup_list:
+            min_l = round(float(df["low"].min()), 2)
+            if min_l < current_price:
+                sup_list = [{"level": min_l, "min_price": min_l, "max_price": min_l, "touches": 1, "type": "SUPPORT"}]
+
         return {
-            "resistances": cluster_levels(peak_levels, is_resistance=True),
-            "supports": cluster_levels(valley_levels, is_resistance=False)
+            "resistances": res_list,
+            "supports": sup_list
         }
 
     @staticmethod

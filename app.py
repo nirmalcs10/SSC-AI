@@ -347,6 +347,57 @@ if plan:
         </div>
         """, unsafe_allow_html=True)
 
+    # 5-Minute & 1-Hour Support & Resistance Points Panel on Dashboard
+    sr_by_tf = plan.get("sr_by_timeframe", {})
+    sr_5m_data = sr_by_tf.get("5m", {})
+    sr_1h_data = sr_by_tf.get("1h", {})
+    ltp_val = float(plan.get("current_price", 0.0))
+
+    def _format_sr_badges(levels_list, is_res: bool) -> str:
+        if not levels_list:
+            return '<span style="color: #8B949E; font-size: 11px;">No immediate level detected</span>'
+        col = "#FF5252" if is_res else "#00E676"
+        bg = "rgba(255, 23, 68, 0.12)" if is_res else "rgba(0, 230, 118, 0.12)"
+        prefix = "R" if is_res else "S"
+        items = []
+        for idx, item in enumerate(levels_list[:2], start=1):
+            lvl = float(item.get("level", 0.0))
+            touches = int(item.get("touches", 1))
+            diff = lvl - ltp_val
+            sign = "+" if diff >= 0 else ""
+            items.append(
+                f'<span style="background: {bg}; border: 1px solid {col}; color: {col}; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 5px; display: inline-block; margin-right: 6px; margin-top: 3px;">'
+                f'{prefix}{idx}: ₹{lvl:,.1f} <span style="color: #C9D1D9; font-weight: normal;">({sign}{diff:,.1f} pts • {touches}x)</span>'
+                f'</span>'
+            )
+        return "".join(items)
+
+    sr_c1, sr_c2 = st.columns(2)
+    with sr_c1:
+        r_5m_html = _format_sr_badges(sr_5m_data.get("resistances", []), is_res=True)
+        s_5m_html = _format_sr_badges(sr_5m_data.get("supports", []), is_res=False)
+        st.markdown(f"""
+        <div style="background: #161B22; border: 1px solid #30363D; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;">
+            <div style="font-size: 13px; font-weight: bold; color: #00E5FF; margin-bottom: 6px; border-bottom: 1px solid #21262D; padding-bottom: 4px;">
+                ⏱️ 5-Minute (5m) Support & Resistance Points
+            </div>
+            <div style="margin-bottom: 5px;"><span style="color: #8B949E; font-size: 11px; font-weight: bold;">🔴 RESISTANCE:</span><br>{r_5m_html}</div>
+            <div><span style="color: #8B949E; font-size: 11px; font-weight: bold;">🟢 SUPPORT:</span><br>{s_5m_html}</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with sr_c2:
+        r_1h_html = _format_sr_badges(sr_1h_data.get("resistances", []), is_res=True)
+        s_1h_html = _format_sr_badges(sr_1h_data.get("supports", []), is_res=False)
+        st.markdown(f"""
+        <div style="background: #161B22; border: 1px solid #30363D; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;">
+            <div style="font-size: 13px; font-weight: bold; color: #FFD600; margin-bottom: 6px; border-bottom: 1px solid #21262D; padding-bottom: 4px;">
+                🕒 1-Hour (1h) Support & Resistance Points
+            </div>
+            <div style="margin-bottom: 5px;"><span style="color: #8B949E; font-size: 11px; font-weight: bold;">🔴 RESISTANCE:</span><br>{r_1h_html}</div>
+            <div><span style="color: #8B949E; font-size: 11px; font-weight: bold;">🟢 SUPPORT:</span><br>{s_1h_html}</div>
+        </div>
+        """, unsafe_allow_html=True)
+
     # Dedicated AI Decision Breakdown & Chart Rationale Explainer
     if st.session_state.get("show_why_signal", False):
         dec_summary = plan.get("decision_summary", "")
@@ -569,7 +620,19 @@ if plan:
                 </div>
                 """, unsafe_allow_html=True)
 
-            # Clean UI Metrics Panel for S/R Levels & Trade Execution (Keeps chart completely plain)
+            # Timeframe-specific Support & Resistance points for 5m / 1h
+            tf_sr_data = sr_by_tf.get(tf_code, {}) if tf_code in ("5m", "1h") else {}
+            tf_supps = tf_sr_data.get("supports", [])
+            tf_ress = tf_sr_data.get("resistances", [])
+            tf_s1 = f"₹{tf_supps[0]['level']:,.1f}" if tf_supps else "N/A"
+            tf_r1 = f"₹{tf_ress[0]['level']:,.1f}" if tf_ress else "N/A"
+            tf_sr_html = (
+                f'<span><strong style="color: #8B949E;">{tf_code.upper()} SUPP:</strong> <span style="color: #00E676; font-weight: bold;">{tf_s1}</span></span>'
+                f'<span><strong style="color: #8B949E;">{tf_code.upper()} RES:</strong> <span style="color: #FF1744; font-weight: bold;">{tf_r1}</span></span>'
+                if tf_code in ("5m", "1h") else ""
+            )
+
+            # Clean UI Metrics Panel for S/R Levels & Trade Execution
             st.markdown(f"""
             <div style="background: #0D1117; border: 1px solid #21262D; border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11px;">
                 <div style="display: flex; gap: 10px; flex-wrap: wrap;">
@@ -579,6 +642,7 @@ if plan:
                     <span><strong style="color: #8B949E;">T2 (1:3):</strong> <span style="color: #00C853; font-weight: bold;">₹{t2_p:,.1f}</span></span>
                 </div>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    {tf_sr_html}
                     <span><strong style="color: #8B949E;">OI SUPP:</strong> <span style="color: #00E676; font-weight: bold;">₹{put_supp:,.0f}</span></span>
                     <span><strong style="color: #8B949E;">OI RES:</strong> <span style="color: #FF1744; font-weight: bold;">₹{call_res:,.0f}</span></span>
                 </div>
@@ -621,16 +685,20 @@ if plan:
             </div>
             """, unsafe_allow_html=True)
 
-            # Embedded TradingView Chart with Auto-Drawn Pattern (Pure Plain Chart: No S/R, CPR or Trade Line Clutter)
+            # Embedded TradingView Chart with Auto-Drawn Pattern
             # Featuring real-time intraday VWAP, EMA 9/21, and synchronized RSI(14) indicator sub-pane
             if chart_df is not None and not chart_df.empty:
+                use_sr_overlay = bool(st.session_state.get("show_sr_lines_5m_1h", False) and tf_code in ("5m", "1h"))
+                chart_trade_plan = dict(plan)
+                if use_sr_overlay and tf_sr_data:
+                    chart_trade_plan["sr_zones"] = tf_sr_data
                 render_angel_one_smartapi_chart(
                     df=chart_df,
                     symbol=selected_symbol,
                     interval=tf_code,
-                    trade_plan=plan,
+                    trade_plan=chart_trade_plan,
                     pattern_drawings=p_drawings,
-                    show_sr=False,
+                    show_sr=use_sr_overlay,
                     show_cpr=False,
                     show_pdh_pdl=False,
                     show_trade_overlay=False,
@@ -641,13 +709,18 @@ if plan:
                 )
 
         # Full-Width Vertical List Layout for 1m, 5m, and 1h Charts
-        list_filter = st.radio(
-            "Timeframe View Filter:",
-            ["📜 All Timeframes (1m + 5m + 1h List View)", "⚡ 1-Minute Scalp Only", "⏱️ 5-Minute Setup Only", "🕒 1-Hour Macro Only"],
-            horizontal=True,
-            index=0,
-            key="tf_list_view_filter"
-        )
+        tf_ctrl1, tf_ctrl2 = st.columns([3.2, 1.3])
+        with tf_ctrl1:
+            list_filter = st.radio(
+                "Timeframe View Filter:",
+                ["📜 All Timeframes (1m + 5m + 1h List View)", "⚡ 1-Minute Scalp Only", "⏱️ 5-Minute Setup Only", "🕒 1-Hour Macro Only"],
+                horizontal=True,
+                index=0,
+                key="tf_list_view_filter"
+            )
+        with tf_ctrl2:
+            st.write("")
+            st.checkbox("📐 Draw S/R Lines on 5m & 1h Charts", value=False, key="show_sr_lines_5m_1h")
 
         # List Item 1: 1-Minute Scalp Chart & Pattern Setup
         if "All" in list_filter or "1-Minute" in list_filter:

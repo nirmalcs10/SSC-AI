@@ -348,6 +348,16 @@ def run_tests():
     print("\n=== Step 4e: Testing Fake Volume & Bull/Bear Trap Detection ===")
     assert "trap_analysis" in plan, "ConfluenceStrategy plan must include trap_analysis"
     assert "by_timeframe" in plan["trap_analysis"]
+    assert "sr_by_timeframe" in plan, "ConfluenceStrategy plan must include sr_by_timeframe"
+    assert "5m" in plan["sr_by_timeframe"] and "1h" in plan["sr_by_timeframe"]
+    assert "supports" in plan["sr_by_timeframe"]["5m"] and "resistances" in plan["sr_by_timeframe"]["5m"]
+    assert "supports" in plan["sr_by_timeframe"]["1h"] and "resistances" in plan["sr_by_timeframe"]["1h"]
+    sr5_s = plan["sr_by_timeframe"]["5m"]["supports"][0]["level"] if plan["sr_by_timeframe"]["5m"]["supports"] else None
+    sr5_r = plan["sr_by_timeframe"]["5m"]["resistances"][0]["level"] if plan["sr_by_timeframe"]["5m"]["resistances"] else None
+    sr1h_s = plan["sr_by_timeframe"]["1h"]["supports"][0]["level"] if plan["sr_by_timeframe"]["1h"]["supports"] else None
+    sr1h_r = plan["sr_by_timeframe"]["1h"]["resistances"][0]["level"] if plan["sr_by_timeframe"]["1h"]["resistances"] else None
+    print(f"Verified 5m S/R Points -> Support: {sr5_s} | Resistance: {sr5_r}")
+    print(f"Verified 1h S/R Points -> Support: {sr1h_s} | Resistance: {sr1h_r}")
 
     # 1. Low-Volume Fake Bullish Breakout
     df_low_vol = pd.DataFrame({
