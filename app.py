@@ -159,7 +159,6 @@ with st.sidebar.expander("🔑 Angel One SmartAPI Login", expanded=not st.sessio
             api_key=api_key_input,
             client_code=client_code_input,
             password=password_input,
-            totp_secret=totp_input
         )
         success, msg = conn.login(pin=password_input, totp_code=totp_input)
         if success:
@@ -172,7 +171,10 @@ with st.sidebar.expander("🔑 Angel One SmartAPI Login", expanded=not st.sessio
             st.error(msg)
 
 if st.session_state.angel_connector.is_authenticated:
-    st.sidebar.success("🟢 Angel One: Live Connected")
+    st.sidebar.success("🟢 Angel One: Live Connected (Session Saved)")
+    if st.sidebar.button("🔌 Disconnect / Logout", use_container_width=True, key="btn_angel_logout"):
+        st.session_state.angel_connector.logout()
+        st.rerun()
 else:
     st.sidebar.info("⚪ Angel One: Ready to Login (Live NSE Fallback Active)")
 

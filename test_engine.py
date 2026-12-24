@@ -521,6 +521,26 @@ def run_tests():
         if p.exists():
             p.unlink()
 
+    print("\n=== Step 5b: Testing AngelOneConnector Session Persistence Across Page Refreshes ===")
+    tmp_sess_file = Path(__file__).resolve().parent / "data" / "test_angel_session_tmp.json"
+    if tmp_sess_file.exists():
+        tmp_sess_file.unlink()
+    c_save = AngelOneConnector(api_key="TEST_KEY", client_code="TEST_CLIENT", password="1234", totp_secret="", session_file=tmp_sess_file)
+    c_save.jwt_token = "dummy_jwt_token_for_today"
+    c_save.feed_token = "dummy_feed_token"
+    c_save.refresh_token = "dummy_refresh_token"
+    c_save.auth_data = {"name": "Test User"}
+    c_save.is_authenticated = True
+    assert c_save.save_session() is True, "Session should save to disk"
+
+    # Simulate browser refresh: brand-new AngelOneConnector without TOTP
+    c_restored = AngelOneConnector(api_key="TEST_KEY", client_code="TEST_CLIENT", password="1234", totp_secret="", session_file=tmp_sess_file)
+    assert c_restored.is_authenticated is True, "Saved session must restore authenticated state without TOTP"
+    assert c_restored.jwt_token == "dummy_jwt_token_for_today"
+    c_restored.logout()
+    assert c_restored.is_authenticated is False and not tmp_sess_file.exists()
+    print("Verified: AngelOneConnector restores today's session on refresh without asking TOTP!")
+
     print("\n=== Step 6: Testing Multi-Timeframe Chart Figure Generation ===")
     fig = ChartPlotter.create_trade_chart(
         df=df_5m_ind,

@@ -4,11 +4,13 @@ Supports live SmartAPI authentication via TOTP, multi-timeframe candle fetching,
 and automated fallback to live market data (yfinance/synthetic) when offline.
 """
 import os
+import json
 import pyotp
 import requests
 import datetime
 import pandas as pd
 import numpy as np
+from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
 import logging
 
@@ -32,11 +34,12 @@ logger = logging.getLogger("AngelConnector")
 
 
 class AngelOneConnector:
-    def __init__(self, api_key: str = "", client_code: str = "", password: str = "", totp_secret: str = ""):
+    def __init__(self, api_key: str = "", client_code: str = "", password: str = "", totp_secret: str = "", session_file: Optional[Path] = None):
         self.api_key = api_key or ANGEL_API_KEY
         self.client_code = client_code or ANGEL_CLIENT_CODE
         self.password = password or ANGEL_PASSWORD
         self.totp_secret = totp_secret or ANGEL_TOTP_SECRET
+        self.session_file = Path(session_file) if session_file else (Path(__file__).resolve().parent / "data" / "angel_session.json")
         
         self.smart_api = None
         self.auth_data = None
@@ -47,8 +50,95 @@ class AngelOneConnector:
         self._option_token_cache: Dict[Tuple[str, int], Dict[str, Any]] = {}
         self._last_known_quotes: Dict[str, Dict[str, Any]] = {}
         
-        if self.is_configured():
+        # 1. Try restoring today's saved SmartAPI session (avoids asking TOTP on page refresh)
+        restored = self.load_saved_session()
+
+        # 2. Only auto-login if not restored and a persistent Base32 TOTP secret (not a 6-digit OTP) is configured
+        totp_clean = str(self.totp_secret or "").strip()
+        has_persistent_secret = bool(totp_clean) and not (len(totp_clean) == 6 and totp_clean.isdigit())
+        if not restored and self.is_configured() and has_persistent_secret:
             self.login()
+
+    def save_session(self) -> bool:
+        """Persist active SmartAPI session tokens for the current trading day."""
+        if not self.is_authenticated or not self.jwt_token:
+            return False
+        try:
+            self.session_file.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "client_code": self.client_code,
+                "jwt_token": self.jwt_token,
+                "feed_token": self.feed_token,
+                "refresh_token": self.refresh_token,
+                "auth_data": self.auth_data or {},
+                "login_date": datetime.date.today().isoformat(),
+                "saved_at": datetime.datetime.now().isoformat()
+            }
+            with open(self.session_file, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            return True
+        except Exception as e:
+            logger.warning(f"Could not save Angel One session: {e}")
+            return False
+
+    def load_saved_session(self) -> bool:
+        """Restore today's saved SmartAPI session tokens without requiring TOTP again."""
+        try:
+            if not self.session_file.exists():
+                return False
+            with open(self.session_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return False
+
+            saved_client = data.get("client_code", "")
+            saved_date = data.get("login_date", "")
+            jwt = data.get("jwt_token")
+            if not jwt or saved_date != datetime.date.today().isoformat():
+                return False
+            if self.client_code and saved_client and saved_client != self.client_code:
+                return False
+
+            self.jwt_token = jwt
+            self.feed_token = data.get("feed_token")
+            self.refresh_token = data.get("refresh_token")
+            self.auth_data = data.get("auth_data", {})
+
+            if SmartConnect is not None and self.api_key:
+                try:
+                    self.smart_api = SmartConnect(api_key=self.api_key)
+                    if hasattr(self.smart_api, "setAccessToken"):
+                        self.smart_api.setAccessToken(self.jwt_token)
+                    if hasattr(self.smart_api, "setFeedToken") and self.feed_token:
+                        self.smart_api.setFeedToken(self.feed_token)
+                    if hasattr(self.smart_api, "setRefreshToken") and self.refresh_token:
+                        self.smart_api.setRefreshToken(self.refresh_token)
+                except Exception as smart_err:
+                    logger.debug(f"SmartConnect token bind note: {smart_err}")
+
+            self.is_authenticated = True
+            logger.info("Restored Angel One SmartAPI session from disk (no TOTP required).")
+            return True
+        except Exception as e:
+            logger.warning(f"Failed to load saved Angel One session: {e}")
+            return False
+
+    def clear_saved_session(self) -> None:
+        """Remove persisted session tokens and reset authentication state."""
+        self.jwt_token = None
+        self.feed_token = None
+        self.refresh_token = None
+        self.auth_data = None
+        self.is_authenticated = False
+        try:
+            if self.session_file.exists():
+                self.session_file.unlink()
+        except Exception as e:
+            logger.warning(f"Could not delete saved session file: {e}")
+
+    def logout(self) -> None:
+        """Log out and clear saved session."""
+        self.clear_saved_session()
 
     def is_configured(self) -> bool:
         """Check if all necessary Angel One credentials are provided."""
@@ -122,6 +212,7 @@ class AngelOneConnector:
                 self.feed_token = self.auth_data.get("feedToken")
                 self.refresh_token = self.auth_data.get("refreshToken")
                 self.is_authenticated = True
+                self.save_session()
                 logger.info("Successfully authenticated with Angel One SmartAPI!")
                 return True, "Login successful"
             else:
@@ -142,12 +233,15 @@ class AngelOneConnector:
             with open(env_path, "r", encoding="utf-8") as f:
                 lines = f.readlines()
             
+            totp_clean = (totp_secret or "").strip()
+            is_persistent_secret = bool(totp_clean) and not (len(totp_clean) == 6 and totp_clean.isdigit())
+
             new_lines = []
             for line in lines:
                 if line.startswith("ANGEL_PASSWORD=") and password:
                     new_lines.append(f"ANGEL_PASSWORD={password}\n")
-                elif line.startswith("ANGEL_TOTP_SECRET=") and totp_secret:
-                    new_lines.append(f"ANGEL_TOTP_SECRET={totp_secret}\n")
+                elif line.startswith("ANGEL_TOTP_SECRET=") and is_persistent_secret:
+                    new_lines.append(f"ANGEL_TOTP_SECRET={totp_clean}\n")
                 else:
                     new_lines.append(line)
             
