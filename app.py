@@ -407,9 +407,55 @@ if plan:
         c_score = plan.get("confluence_score", plan.get("score", 0))
         c_color = "#00E676" if direction == "BUY" else ("#FF1744" if direction == "SELL" else "#FFD600")
 
+        # Determine target bias for point-by-point Green (correct) vs Red (not correct) coloring
+        if direction == "BUY":
+            target_bias = "BULLISH"
+        elif direction == "SELL":
+            target_bias = "BEARISH"
+        else:
+            target_bias = "BULLISH" if c_score >= 0 else "BEARISH"
+
+        pillar_labels = [
+            ("macro", "MACRO"),
+            ("structure", "STRUCTURE"),
+            ("execution", "EXECUTION"),
+            ("order_flow", "ORDER FLOW"),
+            ("levels", "LEVELS")
+        ]
+        point_rows_html = ""
+        correct_count = 0
+        total_points_count = 0
+        for cat_key, cat_label in pillar_labels:
+            for item in rationale.get(cat_key, []):
+                total_points_count += 1
+                p_status = str(item.get("status", "NEUTRAL")).upper()
+                is_correct = (p_status == target_bias)
+                if is_correct:
+                    correct_count += 1
+                pt_col = "#00E676" if is_correct else "#FF5252"
+                pt_bg = "rgba(0, 230, 118, 0.07)" if is_correct else "rgba(255, 82, 82, 0.07)"
+                pt_icon = "✅" if is_correct else "❌"
+                pt_tag = "CORRECT" if is_correct else "NOT CORRECT"
+                pts_val = item.get("points", 0)
+                pts_str = f"+{pts_val}" if isinstance(pts_val, (int, float)) and pts_val > 0 else f"{pts_val}"
+                point_rows_html += (
+                    f'<div style="background: {pt_bg}; border-left: 3px solid {pt_col}; border-radius: 5px; padding: 7px 12px; margin-top: 6px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">'
+                    f'<div style="color: {pt_col}; font-size: 13px; line-height: 1.45;">'
+                    f'<strong>{total_points_count}. {pt_icon} [{cat_label}] {item.get("factor", "")}:</strong> '
+                    f'<span>{item.get("detail", "")}</span>'
+                    f'</div>'
+                    f'<div style="white-space: nowrap; text-align: right;">'
+                    f'<span style="color: {pt_col}; font-size: 11px; font-weight: bold; border: 1px solid {pt_col}; padding: 1px 6px; border-radius: 4px;">{pt_tag} ({pts_str} pts)</span>'
+                    f'</div>'
+                    f'</div>'
+                )
+
+        wrong_count = total_points_count - correct_count
+        bias_note = f"Target Bias: {target_bias}"
+
         st.markdown(f"""
         <div style="background-color: #161B22; border: 1px solid #30363D; border-left: 5px solid {c_color}; border-radius: 8px; padding: 14px 18px; margin-top: 10px; margin-bottom: 15px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
                 <span style="font-size: 16px; font-weight: bold; color: #ECEFF1;">
                     🔍 Chart Decision Analysis: Why is the signal {signal}?
                 </span>
@@ -417,9 +463,17 @@ if plan:
                     Confluence Score: {c_score} / 100
                 </span>
             </div>
-            <div style="font-size: 14px; color: #C9D1D9; line-height: 1.6; background: rgba(0,0,0,0.3); padding: 10px 14px; border-radius: 6px; border-left: 3px solid {c_color};">
+            <div style="font-size: 13px; color: #C9D1D9; line-height: 1.5; background: rgba(0,0,0,0.3); padding: 8px 12px; border-radius: 6px; border-left: 3px solid {c_color}; margin-bottom: 10px;">
                 {dec_summary}
             </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 4px; flex-wrap: wrap; gap: 6px;">
+                <span style="color: #8B949E; font-weight: bold;">📋 Point-by-Point Verification ({bias_note}):</span>
+                <span>
+                    <span style="color: #00E676; font-weight: bold; margin-right: 10px;">✅ {correct_count} Correct</span>
+                    <span style="color: #FF5252; font-weight: bold;">❌ {wrong_count} Not Correct</span>
+                </span>
+            </div>
+            {point_rows_html}
         </div>
         """, unsafe_allow_html=True)
 
